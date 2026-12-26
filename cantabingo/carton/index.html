@@ -29,18 +29,22 @@ h1{margin:0;font:400 26px/1.1 Lilita,system-ui,sans-serif}
 #numero{font-weight:700;font-size:18px;white-space:nowrap}
 #juego{display:contents}
 main{flex:1;display:flex;flex-direction:column;gap:14px}
-#aviso{min-height:76px;display:grid;place-items:center;text-align:center;margin:0;padding:8px 14px;border-radius:16px;color:var(--ink2);text-wrap:balance}
+#aviso{position:sticky;top:8px;z-index:1;background:var(--bg);min-height:76px;display:grid;place-items:center;text-align:center;margin:0;padding:8px 14px;border-radius:16px;color:var(--ink2);text-wrap:balance}
 #aviso.canta{background:var(--ball);color:var(--on-ball);font:400 22px/1.2 Lilita,system-ui,sans-serif}
 @media (prefers-reduced-motion:no-preference){#aviso.canta{animation:canta .5s 3}@keyframes canta{50%{transform:scale(1.04)}}}
-#carton{display:grid;grid-template-columns:repeat(9,1fr);border:2px solid var(--ink);border-radius:12px;overflow:hidden;background:var(--surface);touch-action:manipulation}
-#carton>*{aspect-ratio:2/3;max-height:24dvh;width:100%;min-width:0;border:.5px solid var(--line);padding:0;margin:0}
-#carton span{background:var(--alt)}
-#carton button{appearance:none;background:none;color:inherit;font:700 clamp(19px,5.6vw,44px)/1 Atkinson,system-ui,sans-serif;display:grid;place-items:center;cursor:pointer;border-radius:0}
-#carton button>b{display:grid;place-items:center;width:min(94%,14dvh);aspect-ratio:1;border-radius:50%;font:inherit}
-#carton button[aria-pressed=true]>b{background:var(--ball);color:var(--on-ball);box-shadow:inset 0 0 0 2px var(--on-ball)}
+#cartones{display:flex;flex-direction:column;gap:18px}
+.cabeza{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-weight:700}
+.cabeza button{appearance:none;border:0;border-radius:10px;min-height:44px;min-width:56px;background:var(--alt);color:var(--ink);font:700 15px Atkinson,system-ui,sans-serif;cursor:pointer}
+.carton.gana{outline:4px solid var(--ball);outline-offset:1px}
+.carton{display:grid;grid-template-columns:repeat(9,1fr);border:2px solid var(--ink);border-radius:12px;overflow:hidden;background:var(--surface);touch-action:manipulation}
+.carton>*{aspect-ratio:2/3;max-height:24dvh;width:100%;min-width:0;border:.5px solid var(--line);padding:0;margin:0}
+.carton span{background:var(--alt)}
+.carton button{appearance:none;background:none;color:inherit;font:700 clamp(19px,5.6vw,44px)/1 Atkinson,system-ui,sans-serif;display:grid;place-items:center;cursor:pointer;border-radius:0}
+.carton button>b{display:grid;place-items:center;width:min(94%,14dvh);aspect-ratio:1;border-radius:50%;font:inherit}
+.carton button[aria-pressed=true]>b{background:var(--ball);color:var(--on-ball);box-shadow:inset 0 0 0 2px var(--on-ball)}
 :lang(zh) #aviso.canta{font-weight:700}
 :focus-visible{outline:3px solid var(--primary);outline-offset:-3px}
-@media (orientation:landscape){#carton>*{aspect-ratio:auto;height:15.5dvh}#aviso{min-height:48px}#carton button{font-size:clamp(19px,4vw,44px)}}
+@media (orientation:landscape){.carton>*{aspect-ratio:auto;height:15.5dvh}#aviso{min-height:48px}.carton button{font-size:clamp(19px,4vw,44px)}}
 .btn{appearance:none;border:0;border-radius:14px;min-height:52px;padding:10px 18px;font:700 17px/1.2 Atkinson,system-ui,sans-serif;background:var(--primary);color:var(--on-primary);cursor:pointer}
 .btn.flojo{background:var(--alt);color:var(--ink)}
 .botones{display:flex;gap:10px;flex-wrap:wrap}.botones .btn{flex:1 1 150px}
@@ -63,7 +67,7 @@ dialog .btn{width:100%}
 <main>
   <section id="juego" hidden>
     <p id="aviso" role="status"></p>
-    <div id="carton"></div>
+    <div id="cartones"></div>
     <div class="botones">
       <button class="btn" id="verQr" type="button"></button>
       <button class="btn flojo" id="nueva" type="button"></button>
@@ -100,29 +104,34 @@ const delMovil = (navigator.languages ?? [navigator.language])
   .map((l) => l.slice(0, 2).toLowerCase()).map((l) => (l === 'gl' ? 'es' : l))
   .find((l) => Object.hasOwn(idiomas, l));
 let idioma = Object.hasOwn(idiomas, elegido ?? '') ? elegido : delMovil ?? 'en';
-let t, id, filas, marcas;
+let t;
+/** Los cartones de este jugador: { id, filas, marcas }. */
+let cartones = [];
 
 const conEspacio = (n) => `${String(n).slice(0, 3)} ${String(n).slice(3)}`;
-const clave = () => `cantabingo-${id}`;
+const clave = (c) => `cantabingo-${c.id}`;
 
-/** El número va detrás de #: así ni siquiera llega al servidor. */
+/** Los números van detrás de #: así ni siquiera llegan al servidor. */
 function abrir() {
   const texto = location.hash.slice(1);
-  id = /^\d{6}$/.test(texto) ? +texto : null;
-  filas = id && carton(id);
-  if (filas) {
+  cartones = [...new Set(texto.split('-'))].slice(0, 6).flatMap((n) => {
+    const filas = /^\d{6}$/.test(n) && carton(+n);
+    if (!filas) return [];
+    const c = { id: +n, filas };
     const suyos = filas.flat().filter(Boolean);
-    marcas = new Set((guardado.leer(clave()) ?? '').split(',').map(Number).filter((n) => suyos.includes(n)));
-  }
-  pintar(!filas && texto !== '');
+    c.marcas = new Set((guardado.leer(clave(c)) ?? '').split(',').map(Number).filter((m) => suyos.includes(m)));
+    return [c];
+  });
+  pintar(!cartones.length && texto !== '');
 }
 
 function pintar(malo) {
   t = textos[idioma];
   document.documentElement.lang = idioma;
-  $('juego').hidden = !filas;
-  $('pedir').hidden = !!filas;
-  $('numero').textContent = filas ? `${t.carton} ${conEspacio(id)}` : '';
+  const uno = cartones.length === 1;
+  $('juego').hidden = !cartones.length;
+  $('pedir').hidden = !!cartones.length;
+  $('numero').textContent = uno ? `${t.carton} ${conEspacio(cartones[0].id)}` : '';
   $('escribe').textContent = t.escribe;
   $('ver').textContent = t.ver;
   $('malo').textContent = malo ? t.malo : '';
@@ -131,30 +140,59 @@ function pintar(malo) {
   $('cerrar').textContent = t.cerrar;
   $('qrAyuda').textContent = t.qrAyuda;
   $('idioma').setAttribute('aria-label', t.idioma);
-  if (!filas) return;
-  $('carton').replaceChildren(...filas.flat().map((n) => {
-    if (!n) return document.createElement('span');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.append(Object.assign(document.createElement('b'), { textContent: n }));
-    b.setAttribute('aria-pressed', marcas.has(n));
-    b.onclick = () => {
-      marcas.has(n) ? marcas.delete(n) : marcas.add(n);
-      b.setAttribute('aria-pressed', marcas.has(n));
-      guardado.poner(clave(), [...marcas].join());
-      avisar();
-      despierto();
-    };
-    return b;
+  if (!cartones.length) return;
+  $('cartones').replaceChildren(...cartones.map((c) => {
+    const caja = document.createElement('section');
+    caja.setAttribute('aria-label', `${t.carton} ${conEspacio(c.id)}`);
+    if (!uno) {
+      const cabeza = Object.assign(document.createElement('div'), { className: 'cabeza' });
+      const qr = Object.assign(document.createElement('button'), { type: 'button', textContent: 'QR', onclick: () => ensenar(c) });
+      qr.setAttribute('aria-label', `QR ${conEspacio(c.id)}`);
+      cabeza.append(`${t.carton} ${conEspacio(c.id)}`, qr);
+      caja.append(cabeza);
+    }
+    c.rejilla = Object.assign(document.createElement('div'), { className: 'carton' });
+    c.rejilla.append(...c.filas.flat().map((n) => {
+      if (!n) return document.createElement('span');
+      const b = Object.assign(document.createElement('button'), { type: 'button', onclick: () => tocar(n, !c.marcas.has(n)) });
+      b.dataset.n = n;
+      b.append(Object.assign(document.createElement('b'), { textContent: n }));
+      return b;
+    }));
+    caja.append(c.rejilla);
+    return caja;
   }));
   avisar();
 }
 
+/** El número se marca, o se quita, en todos los cartones que lo tengan. */
+function tocar(n, marcar) {
+  for (const c of cartones) {
+    if (!c.filas.flat().includes(n)) continue;
+    marcar ? c.marcas.add(n) : c.marcas.delete(n);
+    guardado.poner(clave(c), [...c.marcas].join());
+  }
+  avisar();
+  despierto();
+}
+
+/** 2, bingo; 1, línea; 0, nada. */
+function premio(c) {
+  const llena = (f) => f.every((n) => !n || c.marcas.has(n));
+  return c.filas.every(llena) ? 2 : c.filas.some(llena) ? 1 : 0;
+}
+
+/** El que más tiene; si empatan, el primero. */
+const mejor = () => cartones.reduce((a, c) => (premio(c) > premio(a) ? c : a));
+
 function avisar() {
-  const llena = (f) => f.every((n) => !n || marcas.has(n));
-  const bingo = filas.every(llena), linea = filas.some(llena);
-  $('aviso').textContent = bingo ? t.bingo : linea ? t.linea : t.toca;
-  $('aviso').classList.toggle('canta', bingo || linea);
+  for (const c of cartones) {
+    c.rejilla.classList.toggle('gana', cartones.length > 1 && premio(c) > 0);
+    for (const b of c.rejilla.querySelectorAll('button')) b.setAttribute('aria-pressed', c.marcas.has(+b.dataset.n));
+  }
+  const p = premio(mejor());
+  $('aviso').textContent = [t.toca, t.linea, t.bingo][p];
+  $('aviso').classList.toggle('canta', p > 0);
 }
 
 /** Que no se apague la pantalla mientras se juega. */
@@ -163,7 +201,7 @@ async function despierto() {
   try { if (!bloqueo || bloqueo.released) bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* se apagará */ }
 }
 
-function dibujarQr() {
+function ensenar({ id }) {
   const q = qrcode(0, 'M');
   q.addData(String(id), 'Numeric');
   q.make();
@@ -175,14 +213,17 @@ function dibujarQr() {
     if (q.isDark(y, x)) g.fillRect((x + margen) * lado, (y + margen) * lado, lado, lado);
   c.setAttribute('aria-label', `QR ${conEspacio(id)}`);
   $('qrNumero').textContent = conEspacio(id);
+  $('dialogo').showModal();
 }
 
-$('verQr').onclick = () => { dibujarQr(); $('dialogo').showModal(); };
+$('verQr').onclick = () => ensenar(mejor());
 $('cerrar').onclick = () => $('dialogo').close();
 $('nueva').onclick = () => {
-  if (marcas.size && !confirm(t.borrar)) return;
-  marcas.clear();
-  guardado.poner(clave(), '');
+  if (cartones.some((c) => c.marcas.size) && !confirm(t.borrar)) return;
+  for (const c of cartones) {
+    c.marcas.clear();
+    guardado.poner(clave(c), '');
+  }
   pintar();
 };
 $('pedir').onsubmit = (e) => {
